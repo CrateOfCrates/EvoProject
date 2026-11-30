@@ -34,6 +34,7 @@ Thumbs.db
 *.pt
 *.bin
 differences/*.npy
+diff2/*.npy
 .ipynb_checkpoints/
 *.log
 *.deb

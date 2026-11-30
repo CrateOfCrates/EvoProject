@@ -10,7 +10,7 @@ import time
 
 
 def get_embeddings(seq1, evo2_model, device, layer):
-
+    #print("Geting embeddings initation")
     start_time = time.perf_counter()
 
     input_ids = torch.tensor(
@@ -24,7 +24,7 @@ def get_embeddings(seq1, evo2_model, device, layer):
         layer_names=[layer]
     )
     end_time = time.perf_counter()
-    print(f"Finishing extraction in {end_time-start_time} seconds. ")
+    print(f"Finishing single embedding extraction in {end_time-start_time} seconds. ")
 
     return embeddings[layer].squeeze(0).detach().cpu().to(torch.float32).numpy()
 

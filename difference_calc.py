@@ -10,7 +10,29 @@ def raw_likelihood(X, Y):
         result = -0.5*np.sum((X - Y) ** 2)
         return result
 
-def unknown(): return "Unknown"
+def preform_linearCKA(filepath1, filepath2, bounds=25):
+    X = np.load(str(filepath1))
+    Y = np.load(str(filepath2))
+
+    #find location of SNV
+    cut_site1 = filepath1.translate(str.maketrans({'.': ' ', '_': ' '})).split(" ")[2]
+    cut_site2 = filepath2.translate(str.maketrans({'.': ' ', '_': ' '})).split(" ")[2]
+    try:
+        if(int(cut_site1) == int(cut_site2)):
+            print("These are matching extracted embeddings!")
+        else:
+            print("These embeddings do not match in cut site")
+    except:
+        raise Exception("Filenames are incorrect!")
+
+    #
+    X = X[int(cut_site1)-bounds:int(cut_site1)+bounds+1, :]
+    Y = Y[int(cut_site1)-bounds:int(cut_site1)+bounds+1, :]
+
+    result = linear_CKA(X, Y)
+
+    return result
+
 
 def main():
     parser = argparse.ArgumentParser(description="get embedding comps")
@@ -18,7 +40,7 @@ def main():
     parser.add_argument("comp1", type=str, help="path to file 1")
     parser.add_argument("comp2", type=str, help="path to file 2")
     parser.add_argument("method", type=str, help="method to compare with")
-    parser.add_argument("--bounds", type=int, default=50, help="boundaries for cutting down")
+    parser.add_argument("--bounds", type=int, default=125, help="boundaries for cutting down")
     #parser.add_argument("--destination", type=str, help="path to file 2")
 
     args = parser.parse_args()

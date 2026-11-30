@@ -18,6 +18,32 @@ import pandas as pd
 from Bio.Seq import Seq
 from evo2 import Evo2
 from get_pos import getpostp53
+from extract_embeding import get_embeddings, create_attached
+from pathlib import Path
+
+def flipcut(seq_embeddings, seq_opp_embeddings, cut_site):
+    if(not seq_embeddings.shape == seq_opp_embeddings.shape):
+        raise Exception("Embeddings martix for sense and antisense are not the same shape.")
+    total_size = seq_embeddings.shape[0] - 1
+
+    print(f"Shape of matrix:{seq_embeddings.shape}")
+
+    #flip antisense, cut down, and attach
+    seq_opp_embeddings = np.flip(seq_opp_embeddings, axis=0)
+    seq_opp_embeddings = seq_opp_embeddings[:cut_site, :]
+    seq_embeddings = seq_embeddings[cut_site:, :]
+
+    combined = np.vstack((seq_opp_embeddings, seq_embeddings))
+    print(f"Combined matrix size before target deletion: {combined.shape}")
+
+    combined = np.delete(combined, cut_site, axis=0)
+    print(f"Combined matrix size after target deletion: {combined.shape}")
+
+    new_total_size = combined.shape[0]-1
+    if(not new_total_size == total_size-1):
+        raise Exception(f"Cutting went wrong, size did not decrease by 1. New total size is {new_total_size} and old total size is {total_size}")
+    
+    return combined
 
 def main():
 
@@ -31,6 +57,7 @@ def main():
     parser.add_argument("replacement_mark_name", type=str, help="name for csv column for replacemenent nucleotide")
     parser.add_argument("wild_type", type=str, help="wild type file name")
     parser.add_argument("desti", type=str, help="desitrnatrion")
+    parser.add_argument("--target_layer", type=int, default=17, help="The layer to be extracted")
     args = parser.parse_args()
 
     df = pd.read_csv(f"{args.file_name}")
@@ -39,8 +66,13 @@ def main():
     original = df[args.original_mark_name]
     replace = df[args.replacement_mark_name]
 
+    #since original and replace are on opposite sequence compared to wildtype, need to flip them
+    comp_dict = {"A": "T", "T": "A", "C": "G", "G": "C"}
+    original = original.map(lambda x: comp_dict.get(str(x), x))
+    replace = replace.map(lambda x: comp_dict.get(str(x), x))
+
     with open(str(args.wild_type).strip().rstrip(','), "r", encoding="utf-8") as file:
-        sequence1 = file.read().replace("\n", "")
+        wild_str = file.read().replace("\n", "")
 
     # Verify CUDA visibility inside WSL
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -52,20 +84,81 @@ def main():
     except:
         raise Exception("Evo2 model loading process failed. Check local path.")
 
+    #get layer
+    layer_name = 'blocks.'+(str)(args.target_layer)+'.mlp'
+
+    #extract for wildtype
+    print("Extracting wildtype form")
+    antisense_seq_temp = Seq(wild_str)
+    wild_str_opposite = antisense_seq_temp.reverse_complement()
+    wildtype = get_embeddings(wild_str, evo2_model, device, layer_name)
+    wildtype_opp = get_embeddings(wild_str_opposite, evo2_model, device, layer_name)
+    print("Finished wildtype extraction")
 
     #PRIMARY LOOP
     snv_count = 0
+    total_time = 0
+
     for i in range(len(locations)):
         
+        start_time = time.perf_counter()
         if(not(len(str(original[i])) == 1 and len(str(replace[i])) == 1)):
-            print("NOT A SNV")
+            end_time = time.perf_counter()
+            print("NOT A SNV, skipping.")
+            total_time += (end_time - start_time)
+            print(f"Loop completed in {end_time - start_time} seconds. Progress of {i+1}/{len(locations)} processed with {snv_count} SNVs so far. Total time elapsed of {total_time} seconds")
+            continue
+        
+        folder_path = Path(args.desti)
+        already_exists = False
+        #skip if embedding already exists
+        for item in folder_path.iterdir():
+            if(f"L{args.target_layer}_cut_{getpostp53(locations[i])}_{original[i]}-to-{replace[i]}.npy" == item.name):
+                already_exists = True
+
+        if(already_exists):
+            end_time = time.perf_counter()
+            print("This embedding already exists!")
+            total_time += (end_time - start_time)
+            snv_count += 1
+            print(f"Loop completed in {end_time - start_time} seconds. Progress of {i+1}/{len(locations)} processed with {snv_count} SNVs so far. Total time elapsed of {total_time} seconds")
             continue
 
-        print(f"{getpostp53(locations[i])} where {original[i]} becomes {replace[i]}")
-        snv_count += 1
+        print(f"{getpostp53(locations[i])} where {original[i]} becomes {replace[i]}, SNV")
+        #validate
+        loc_nucloetide = wild_str[getpostp53(locations[i])]
+        if(not loc_nucloetide == original[i]):
+            raise Exception(f"Wildtype result does not match what the variant says should be there at {getpostp53(locations[i])}. Wild type returns {loc_nucloetide} but indicates it should be {original[i]}")
+        #generate the wildtype form 
+        combined_wildtype = flipcut(wildtype, wildtype_opp, getpostp53(locations[i]))
+        print("Wildtype form generated")
+
+        #create the opposite sequence
+        sequence = wild_str[:getpostp53(locations[i])] + replace[i] + wild_str[getpostp53(locations[i]) + 1 :]
+        antisense_seq_temp = Seq(sequence)
+        sequence_opposite = antisense_seq_temp.reverse_complement()
+        #generaete the modified form
+        combined_modify = create_attached(sequence, sequence_opposite, evo2_model, device, layer_name, getpostp53(locations[i]))
+        print("Modified form generated")
+
+        targetWT = os.path.join(str(args.desti).strip().rstrip(','), f"L{args.target_layer}_wildtype_{getpostp53(locations[i])}.npy")
+        targetM = os.path.join(str(args.desti).strip().rstrip(','), f"L{args.target_layer}_cut_{getpostp53(locations[i])}_{original[i]}-to-{replace[i]}.npy")
+        
+        end_time = time.perf_counter()
+
+        #save the values
+        try:
+            np.save(targetWT, combined_wildtype)
+            np.save(targetM, combined_modify)
+        except:
+            print("Invalid or nonexistant desitiantion, not saving anything")
+        finally:
+            total_time += (end_time - start_time)
+            snv_count += 1
+            print(f"Loop completed in {end_time - start_time} seconds. Progress of {i+1}/{len(locations)} processed with {snv_count} SNVs so far. Total time elapsed of {total_time} seconds")
 
 
-    print(f"Finished processed {snv_count} SNV")
+    print(f"Finished processed {snv_count} SNVs, taking a total time of {total_time} seconds.")
 
 
 print("start")

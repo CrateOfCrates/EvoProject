@@ -7,7 +7,7 @@ def main():
 
     parser.add_argument("comp1", type=str, help="path to file 1")
     parser.add_argument("comp2", type=str, help="path to file 2")
-    parser.add_argument("--bounds", type=int, default=25, help="boundaries for visulatizaton")
+    parser.add_argument("--bounds", type=int, default=50, help="boundaries for visulatizaton")
 
     args = parser.parse_args()
 
