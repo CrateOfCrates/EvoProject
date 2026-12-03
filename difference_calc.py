@@ -11,8 +11,12 @@ def raw_likelihood(X, Y):
         return result
 
 def preform_linearCKA(filepath1, filepath2, bounds=25):
-    X = np.load(str(filepath1))
-    Y = np.load(str(filepath2))
+    try:
+        X = np.load(str(filepath1))
+        Y = np.load(str(filepath2))
+    except EOFError:
+        print(f"Corrupted file? Filepath of {filepath1} or {filepath2}")
+        return -1
 
     #find location of SNV
     cut_site1 = filepath1.translate(str.maketrans({'.': ' ', '_': ' '})).split(" ")[2]

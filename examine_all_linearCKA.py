@@ -12,58 +12,12 @@ _preload_nccl()
 
 import argparse
 import time
-import torch
-import numpy as np
 import pandas as pd
-from Bio.Seq import Seq
-from evo2 import Evo2
+import numpy as np
 from difference_calc import preform_linearCKA
 from get_pos import getpostp53
 from pathlib import Path
-
-
-def perdiction_check(args, locations, original, replace, mave_value, linearCKA_data, arbitrary_benchmark):
-    ##PERDICTION TEST!!!
-    correct = 0
-    wrong = 0    
-    for i in range(len(locations)):
-
-        if(not(len(str(original[i])) == 1 and len(str(replace[i])) == 1)):
-            continue
-
-        filename = f"diff2/L{args.target_layer}_cut_{getpostp53(locations[i])}_{original[i]}-to-{replace[i]}.npy"
-        
-        mave_status = ""
-        cka_status = ""
-
-        #make sure the file is in the filename
-        if(not filename in linearCKA_data):
-            #print(f"FILENAME NOT FOUND??? Filename: {filename}")
-            continue
-
-        linearCKA_result = linearCKA_data[filename]
-
-        #if MAVE score is greater than 0 for FUNK data, means perdicted pathogenic
-        if(mave_value[i] > 0):
-            mave_status = "Pathogenic"
-        else:
-            mave_status = "Benign"
-
-
-        #perdiction
-        if(linearCKA_result > arbitrary_benchmark):
-            cka_status = "Benign"
-        else:
-            cka_status = "Pathogenic"
-
-        #check right verses wrong
-        if(cka_status == mave_status):
-            correct += 1
-        else:
-            wrong += 1
-    
-    print(f"arbitrary benchmark of {arbitrary_benchmark} results in {correct} correct and {wrong} incorrect")
-    return (correct / (correct+wrong))
+from sklearn.metrics import roc_auc_score
 
 def main():
 
@@ -74,12 +28,13 @@ def main():
     parser.add_argument("original_mark_name", type=str, help="name for csv column for original nucleotide")
     parser.add_argument("replacement_mark_name", type=str, help="name for csv column for replacemenent nucleotide")
     parser.add_argument("score_name", type=str, help="name for csv column for score from Mave")    
-    parser.add_argument("--target_layer", type=int, default=17, help="The layer to be extracted")
+    parser.add_argument("--target_layer", type=int, default=27, help="The layer to be extracted")
     args = parser.parse_args()
 
     folder = Path(args.desti)
 
     linearCKA_data = {}
+    MAVE_data = {}
 
     #loop it through all CSV files again to get MAVE perdiction. Prep for MAVE done first
     df = pd.read_csv(f"{args.file_name}")
@@ -92,12 +47,6 @@ def main():
     comp_dict = {"A": "T", "T": "A", "C": "G", "G": "C"}
     original = original.map(lambda x: comp_dict.get(str(x), x))
     replace = replace.map(lambda x: comp_dict.get(str(x), x))
-
-    bt = 0.0
-    bc = 0.0
-
-    pt = 0.0
-    pc = 0.0
 
     #debug
 
@@ -116,41 +65,56 @@ def main():
     #                 print("WAEA")
                 
     #iterate to generate the datasets for all
+    progress = 0   
+    total_files = len(list(folder.iterdir()))
+
+    #debug pre run
+    for item in folder.iterdir():
+        if item.is_file():  # Skip subfolders
+            #skip those with wildtype in the name
+            if("wildtype" in item.name): 
+                continue
+            else:
+                modified = item.name
+                modified_parts = modified.split("_")
+                #make corresponding wildtye
+                wildtype_file = f"{args.desti}/{modified_parts[0]}_wildtype_{modified_parts[2]}.npy"
+                modified = args.desti + "/" + modified
+                progress += 1
+                print(f"{item.name} RUNS with PROGRESS {progress}/{total_files}")
+
+    total_files = progress
+    progress = 0
+    
     start_time = time.perf_counter()
     for item in folder.iterdir():
         if item.is_file():  # Skip subfolders
             #skip those with wildtype in the name
             if("wildtype" in item.name): 
                 continue
-            modified = item.name
-            modified_parts = modified.split("_")
-            #make corresponding wildtye
-            wildtype_file = f"{args.desti}/{modified_parts[0]}_wildtype_{modified_parts[2]}.npy"
-            modified = args.desti + "/" + modified
+            else:
+                modified = item.name
+                modified_parts = modified.split("_")
+                #make corresponding wildtye
+                wildtype_file = f"{args.desti}/{modified_parts[0]}_wildtype_{modified_parts[2]}.npy"
+                modified = args.desti + "/" + modified
 
+                value = preform_linearCKA(modified, wildtype_file)
+                progress += 1
+                print(f"{item.name} with diff of {value} Progress: {progress}/{total_files}")
 
-            value = preform_linearCKA(modified, wildtype_file)
-            print(f"{item.name} with diff of {value}")
+                if(not value == -1):
+                    linearCKA_data[modified] = value
 
-            linearCKA_data[modified] = value
-
-    #time
-    end_time = time.perf_counter()
-    print(f"TIME TAKEN FOR LINEARCKA: {end_time - start_time}")
-
-    #print out dict contents
+    #validation for data
     for key in linearCKA_data:
-        print(f"KEY OF {key} has VALUE of {linearCKA_data[key]}")
-        for i in range(len(locations)):
-            if(not(len(str(original[i])) == 1 and len(str(replace[i])) == 1)):
-                continue
-            filename = f"L{args.target_layer}_cut_{getpostp53(locations[i])}_{original[i]}-to-{replace[i]}.npy"
-            if(filename == key):
-                print("MATCH FOUND")
-
-
+        if(linearCKA_data[key] > 1 or linearCKA_data[key] < 0):
+            raise Exception("Invalid value inside linearCKA data")
+    end_time = time.perf_counter()
+    print(f"time taken for LinearCKA is {end_time - start_time} secs")
+        
+    #this iterates through the perdicted results by MAVE
     start_time = time.perf_counter()
-
     missing = 0
     missing_list = []
 
@@ -161,7 +125,7 @@ def main():
 
         filename = f"diff2/L{args.target_layer}_cut_{getpostp53(locations[i])}_{original[i]}-to-{replace[i]}.npy"
         
-        status = ""
+        is_benign = 0
 
         #make sure the file is in the filename
         if(not filename in linearCKA_data):
@@ -173,48 +137,33 @@ def main():
 
         #if MAVE score is greater than 0 for FUNK data, means perdicted pathogenic
         if(mave_value[i] > 0):
-            status = "Perdicted Pathogenic"
-            pt += linearCKA_result
-            pc += 1
+            is_benign = 0
         else:
-            status = "Perdicted Benign"
-            bt += linearCKA_result
-            bc += 1
-        
-        print(f"{status} of Mave has LinearCKA value of {linearCKA_result}")
+            is_benign = 1
 
-    p_bt = 0.0
-    p_bc = 0.0
-    p_pt = 0.0
-    p_pc = 0.0
+        MAVE_data[filename] = is_benign
+        print(f"MAVE SCAN WITH PROGRESS {i}/{len(locations)}")
 
     end_time = time.perf_counter()
-    print(f"TIME TAKEN FOR COMPS: {end_time - start_time}")
-    
-    print(f"Avg benign = {bt/bc}")
-    print(f"Avg pathogenic = {pt/pc}")
-    print(f"TOTAL MISSING IS: {missing}")
+    print(f"TIME TAKEN FOR MAVE DATA DICT GENERATION: {end_time - start_time}")
+    print(f"TOTAL MISSING FROM MAVE vs LINEARCKA data: {missing}")
 
-    #perdiction test it
-
-    best_trial_mark = 0.5
-    best_trial_acc = 0.0
-
-    mark = 0.8
-
+    #generate the lists for cmp
     start_time = time.perf_counter()
-    while(mark < 1.0):
-        acc = perdiction_check(args, locations, original, replace, mave_value, linearCKA_data, mark)
-        if(acc > best_trial_acc):
-            best_trial_mark = mark
-            best_trial_acc = acc
-        mark += 0.0001
-    
-    end_time = time.perf_counter()
-    print(f"TIME TAKEN FOR PERDICTION: {end_time - start_time}")
-    print(f"Best trial is {best_trial_mark} with acc of {best_trial_acc}")
+    comp_data_true = []
+    comp_data_perdict = []
+    for key in linearCKA_data:
+        if key in MAVE_data:
+            comp_data_true.append(MAVE_data[key])
+            comp_data_perdict.append(linearCKA_data[key])
 
-    
+    roc_score = roc_auc_score(comp_data_true, comp_data_perdict)
+    end_time = time.perf_counter()
+
+    print(f"NUMBER OF DATA COMPARED {len(comp_data_true)} which should equal {len(comp_data_perdict)}")
+    print(f"THE AUROC SCORE IS {roc_score} WITH TIME {end_time - start_time}")
+
+
 
 print("start")
 if __name__ == "__main__":

@@ -7,8 +7,6 @@ from Bio.Seq import Seq
 import os
 import time
 
-
-
 def get_embeddings(seq1, evo2_model, device, layer):
     #print("Geting embeddings initation")
     start_time = time.perf_counter()

@@ -57,7 +57,7 @@ def main():
     parser.add_argument("replacement_mark_name", type=str, help="name for csv column for replacemenent nucleotide")
     parser.add_argument("wild_type", type=str, help="wild type file name")
     parser.add_argument("desti", type=str, help="desitrnatrion")
-    parser.add_argument("--target_layer", type=int, default=17, help="The layer to be extracted")
+    parser.add_argument("--target_layer", type=int, default=27, help="The layer to be extracted")
     args = parser.parse_args()
 
     df = pd.read_csv(f"{args.file_name}")
