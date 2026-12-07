@@ -5,6 +5,8 @@ import argparse
 def getpos(start, end): return start-end-1
 def getpostp53(end): return 7687490-end-1
 
+def convertbackfromtp53(value): return (value+1-7687490)*-1
+
 def main():
 
     parser = argparse.ArgumentParser(description="get positions")

@@ -17,14 +17,15 @@ def preform_linearCKA(filepath1, filepath2, bounds=25):
     except EOFError:
         print(f"Corrupted file? Filepath of {filepath1} or {filepath2}")
         return -1
+    except ValueError:
+        print(f"ValueError Corrupt file? Filepath of {filepath1} or {filepath2}")
+        return -1
 
     #find location of SNV
     cut_site1 = filepath1.translate(str.maketrans({'.': ' ', '_': ' '})).split(" ")[2]
     cut_site2 = filepath2.translate(str.maketrans({'.': ' ', '_': ' '})).split(" ")[2]
     try:
-        if(int(cut_site1) == int(cut_site2)):
-            print("These are matching extracted embeddings!")
-        else:
+        if(not int(cut_site1) == int(cut_site2)):
             print("These embeddings do not match in cut site")
     except:
         raise Exception("Filenames are incorrect!")

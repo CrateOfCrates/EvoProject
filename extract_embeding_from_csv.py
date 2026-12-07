@@ -116,6 +116,19 @@ def main():
             if(f"L{args.target_layer}_cut_{getpostp53(locations[i])}_{original[i]}-to-{replace[i]}.npy" == item.name):
                 already_exists = True
 
+                #try to load the file and if that fails, means doesn't exist
+                try:
+                    filepath1 = f"{args.desti}/L{args.target_layer}_cut_{getpostp53(locations[i])}_{original[i]}-to-{replace[i]}.npy"
+                    filepath2 = f"{args.desti}/L{args.target_layer}_wildtype_{getpostp53(locations[i])}.npy"
+                    X = np.load(str(filepath1))
+                    Y = np.load(str(filepath2))
+                except EOFError:
+                    print(f"Corrupted file? Filepath of {filepath1} or {filepath2}")
+                    already_exists = False
+                except ValueError:
+                    print(f"ValueError Corrupt file? Filepath of {filepath1} or {filepath2}")
+                    already_exists = False
+
         if(already_exists):
             end_time = time.perf_counter()
             print("This embedding already exists!")
@@ -150,12 +163,24 @@ def main():
         try:
             np.save(targetWT, combined_wildtype)
             np.save(targetM, combined_modify)
-        except:
-            print("Invalid or nonexistant desitiantion, not saving anything")
+        except Exception as e:
+            print(f"Invalid or nonexistant desitiantion, not saving anything. Error Message: {str(e)}")
         finally:
             total_time += (end_time - start_time)
             snv_count += 1
             print(f"Loop completed in {end_time - start_time} seconds. Progress of {i+1}/{len(locations)} processed with {snv_count} SNVs so far. Total time elapsed of {total_time} seconds")
+            #validate existance check
+            folder = Path(args.desti)
+            check_count = 0
+            for item in folder.iterdir():
+                if item.is_file():  # Skip subfolders
+                    #skip those with wildtype in the name
+                    if("wildtype" in item.name): 
+                        continue
+                    check_count += 1
+            
+            print(f"Checking the file shows a count of {check_count} which should equall processed SNVS, being {snv_count}")
+
 
 
     print(f"Finished processed {snv_count} SNVs, taking a total time of {total_time} seconds.")

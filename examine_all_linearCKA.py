@@ -17,7 +17,101 @@ import numpy as np
 from difference_calc import preform_linearCKA
 from get_pos import getpostp53
 from pathlib import Path
-from sklearn.metrics import roc_auc_score
+from sklearn.metrics import roc_auc_score, RocCurveDisplay
+import matplotlib.pyplot as plt
+from in_ex_classify import sys_to_inex
+
+def gen_linearCKA(desti):
+    #iterate to generate the datasets for all
+    folder = Path(desti)
+    linearCKA_data = {}
+    progress = 0   
+
+    #debug pre run
+    for item in folder.iterdir():
+        if item.is_file():  # Skip subfolders
+            #skip those with wildtype in the name
+            if("wildtype" in item.name): 
+                continue
+            else:
+                modified = item.name
+                modified_parts = modified.split("_")
+                #make corresponding wildtye
+                wildtype_file = f"{desti}/{modified_parts[0]}_wildtype_{modified_parts[2]}.npy"
+                modified = desti + "/" + modified
+                progress += 1
+                #print(f"{item.name} RUNS with PROGRESS {progress}/{total_files}")
+
+    total_files_SNV = progress
+    progress = 0
+    
+    start_time = time.perf_counter()
+    for item in folder.iterdir():
+        if item.is_file():  # Skip subfolders
+            #skip those with wildtype in the name
+            if("wildtype" in item.name): 
+                continue
+            else:
+                modified = item.name
+                modified_parts = modified.split("_")
+                #make corresponding wildtye
+                wildtype_file = f"{desti}/{modified_parts[0]}_wildtype_{modified_parts[2]}.npy"
+                modified = desti + "/" + modified
+
+                #linearCKA func
+                value = preform_linearCKA(modified, wildtype_file)
+
+
+                progress += 1
+                print(f"CKA Progress: {progress}/{total_files_SNV}")
+
+                if(not value == -1):
+                    linearCKA_data[modified] = value
+
+    #validation for data
+    for key in linearCKA_data:
+        if(linearCKA_data[key] > 1 or linearCKA_data[key] < 0):
+            raise Exception("Invalid value inside linearCKA data")
+    
+    end_time = time.perf_counter()
+    print(f"time taken for LinearCKA is {end_time - start_time} secs. Generated {progress} values")
+    return linearCKA_data
+
+def gen_mave(locations, original, replace, mave_value, desti, target_layer, linearCKA_data):
+    MAVE_data = {}
+    start_time = time.perf_counter()
+    missing = 0
+    missing_list = []
+
+    for i in range(len(locations)):
+
+        if(not(len(str(original[i])) == 1 and len(str(replace[i])) == 1)):
+            continue
+
+        filename = f"{desti}/L{target_layer}_cut_{getpostp53(locations[i])}_{original[i]}-to-{replace[i]}.npy"
+        
+        is_benign = 0
+
+        #make sure the file is in the filename
+        if(not filename in linearCKA_data):
+            print(f"FILENAME NOT FOUND??? Filename: {filename}")
+            missing += 1
+            missing_list.append(filename)
+            continue
+        linearCKA_result = linearCKA_data[filename]
+
+        #if MAVE score is greater than 0 for FUNK data, means perdicted pathogenic
+        if(mave_value[i] > 0):
+            is_benign = 0
+        else:
+            is_benign = 1
+
+        MAVE_data[filename] = is_benign
+
+    end_time = time.perf_counter()
+    print(f"TIME TAKEN FOR MAVE DATA DICT GENERATION: {end_time - start_time}")
+    print(f"TOTAL MISSING FROM MAVE vs LINEARCKA data: {missing}")
+    return MAVE_data
 
 def main():
 
@@ -30,8 +124,6 @@ def main():
     parser.add_argument("score_name", type=str, help="name for csv column for score from Mave")    
     parser.add_argument("--target_layer", type=int, default=27, help="The layer to be extracted")
     args = parser.parse_args()
-
-    folder = Path(args.desti)
 
     linearCKA_data = {}
     MAVE_data = {}
@@ -64,104 +156,60 @@ def main():
     #             if(modified == filename):
     #                 print("WAEA")
                 
-    #iterate to generate the datasets for all
-    progress = 0   
-    total_files = len(list(folder.iterdir()))
 
-    #debug pre run
-    for item in folder.iterdir():
-        if item.is_file():  # Skip subfolders
-            #skip those with wildtype in the name
-            if("wildtype" in item.name): 
-                continue
-            else:
-                modified = item.name
-                modified_parts = modified.split("_")
-                #make corresponding wildtye
-                wildtype_file = f"{args.desti}/{modified_parts[0]}_wildtype_{modified_parts[2]}.npy"
-                modified = args.desti + "/" + modified
-                progress += 1
-                print(f"{item.name} RUNS with PROGRESS {progress}/{total_files}")
+    linearCKA_data = gen_linearCKA(args.desti)
+    #generate data for MAVE:
+    MAVE_data = gen_mave(locations, original, replace, mave_value, args.desti, args.target_layer, linearCKA_data)
 
-    total_files = progress
-    progress = 0
-    
+    #generate the lists for cmp, with validation that it's in both (again)
     start_time = time.perf_counter()
-    for item in folder.iterdir():
-        if item.is_file():  # Skip subfolders
-            #skip those with wildtype in the name
-            if("wildtype" in item.name): 
-                continue
-            else:
-                modified = item.name
-                modified_parts = modified.split("_")
-                #make corresponding wildtye
-                wildtype_file = f"{args.desti}/{modified_parts[0]}_wildtype_{modified_parts[2]}.npy"
-                modified = args.desti + "/" + modified
 
-                value = preform_linearCKA(modified, wildtype_file)
-                progress += 1
-                print(f"{item.name} with diff of {value} Progress: {progress}/{total_files}")
-
-                if(not value == -1):
-                    linearCKA_data[modified] = value
-
-    #validation for data
-    for key in linearCKA_data:
-        if(linearCKA_data[key] > 1 or linearCKA_data[key] < 0):
-            raise Exception("Invalid value inside linearCKA data")
-    end_time = time.perf_counter()
-    print(f"time taken for LinearCKA is {end_time - start_time} secs")
-        
-    #this iterates through the perdicted results by MAVE
-    start_time = time.perf_counter()
-    missing = 0
-    missing_list = []
-
-    for i in range(len(locations)):
-
-        if(not(len(str(original[i])) == 1 and len(str(replace[i])) == 1)):
-            continue
-
-        filename = f"diff2/L{args.target_layer}_cut_{getpostp53(locations[i])}_{original[i]}-to-{replace[i]}.npy"
-        
-        is_benign = 0
-
-        #make sure the file is in the filename
-        if(not filename in linearCKA_data):
-            print(f"FILENAME NOT FOUND??? Filename: {filename}")
-            missing += 1
-            missing_list.append(filename)
-            continue
-        linearCKA_result = linearCKA_data[filename]
-
-        #if MAVE score is greater than 0 for FUNK data, means perdicted pathogenic
-        if(mave_value[i] > 0):
-            is_benign = 0
-        else:
-            is_benign = 1
-
-        MAVE_data[filename] = is_benign
-        print(f"MAVE SCAN WITH PROGRESS {i}/{len(locations)}")
-
-    end_time = time.perf_counter()
-    print(f"TIME TAKEN FOR MAVE DATA DICT GENERATION: {end_time - start_time}")
-    print(f"TOTAL MISSING FROM MAVE vs LINEARCKA data: {missing}")
-
-    #generate the lists for cmp
-    start_time = time.perf_counter()
     comp_data_true = []
     comp_data_perdict = []
+    comp_data_intron_true = []
+    comp_data_intron_perd = []
+    comp_data_exon_true = []
+    comp_data_exon_perd = []
+
     for key in linearCKA_data:
         if key in MAVE_data:
+            #this means it exists in MAVE data
             comp_data_true.append(MAVE_data[key])
             comp_data_perdict.append(linearCKA_data[key])
+            type = sys_to_inex(key)
+            if(type == "exon"):
+                comp_data_exon_true.append(MAVE_data[key])
+                comp_data_exon_perd.append(linearCKA_data[key])
+            elif(type == "intron"):
+                comp_data_intron_true.append(MAVE_data[key])
+                comp_data_intron_perd.append(linearCKA_data[key])
 
     roc_score = roc_auc_score(comp_data_true, comp_data_perdict)
+    intron_roc_score = roc_auc_score(comp_data_intron_true, comp_data_intron_perd)
+    exon_roc_score = roc_auc_score(comp_data_exon_true, comp_data_exon_perd)
     end_time = time.perf_counter()
 
     print(f"NUMBER OF DATA COMPARED {len(comp_data_true)} which should equal {len(comp_data_perdict)}")
-    print(f"THE AUROC SCORE IS {roc_score} WITH TIME {end_time - start_time}")
+    print(f"THE AUROC SCORE IN GENERAL IS {roc_score} WITH TIME {end_time - start_time}")
+    print(f"AUROC score for introns only is {intron_roc_score} with {len(comp_data_intron_true)} introns.")
+    print(f"AUROC score for exons only is {exon_roc_score} with {len(comp_data_exon_true)} exons.")
+
+    fig, ax = plt.subplots(figsize=(6, 6))
+    RocCurveDisplay.from_predictions(comp_data_true, comp_data_perdict, name="Class", ax=ax)
+    plt.title("General AUROC Curve")
+    plt.show()
+
+    fig, ax = plt.subplots(figsize=(6, 6))
+    RocCurveDisplay.from_predictions(comp_data_intron_true, comp_data_intron_perd, name="Class", ax=ax)
+    plt.title("Intron AUROC Curve")
+    plt.show()
+
+    fig, ax = plt.subplots(figsize=(6, 6))
+    RocCurveDisplay.from_predictions(comp_data_exon_true, comp_data_exon_perd, name="Class", ax=ax)
+    plt.title("Exon AUROC Curve")
+    plt.show()
+
+
 
 
 
