@@ -21,7 +21,7 @@ from examine_all_linearCKA import gen_linearCKA, gen_mave
 from pathlib import Path
 from sklearn.metrics import RocCurveDisplay
 import matplotlib.pyplot as plt
-from in_ex_classify import sys_to_inex
+from classify import sys_to_inex, silent_or_missense
 
 def gen_AUROC_graph(args):
     linearCKA_data = {}
@@ -117,7 +117,9 @@ def look_through(args):
             else:
                 title += "?????"
 
-            title += f", LinearCKA: {linearCKA_data[keyfind]}"
+            title += silent_or_missense(item.name)
+
+            ##title += f", LinearCKA: {linearCKA_data[keyfind]}"
             
             print(title)
 
@@ -153,6 +155,23 @@ def search_for(args):
             print("MATCH")
 
             gen_diff_visualize(path)
+
+def tempscan(args):
+    folder = Path(args.desti)  
+    for item in folder.iterdir():
+        if item.is_file():  # Skip subfolders
+            #skip those with wildtype in the name
+            if("wildtype" in item.name): 
+                continue    
+            
+            path = f"{args.desti}/{item.name}"
+            info = path.translate(str.maketrans({'.': ' ', '_': ' ', '-': " "})).split(" ")
+            cut_site1 = info[2]
+            comp_dict = {"A": "T", "T": "A", "C": "G", "G": "C"}
+            chromosome = "NC_000017.11"
+            title = f"{chromosome}:{str(convertbackfromtp53(int(cut_site1)))}:{comp_dict[info[3]]}:{comp_dict[info[5]]} "
+
+            print(f"{title} with {silent_or_missense(item.name)}")
 
 
 def main():

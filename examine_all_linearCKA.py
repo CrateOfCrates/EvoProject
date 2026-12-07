@@ -19,7 +19,7 @@ from get_pos import getpostp53
 from pathlib import Path
 from sklearn.metrics import roc_auc_score, RocCurveDisplay
 import matplotlib.pyplot as plt
-from in_ex_classify import sys_to_inex
+from classify import sys_to_inex, silent_or_missense
 
 def gen_linearCKA(desti):
     #iterate to generate the datasets for all
@@ -171,6 +171,11 @@ def main():
     comp_data_exon_true = []
     comp_data_exon_perd = []
 
+    comp_data_silent_true = []
+    comp_data_silent_perd = []
+    comp_data_miss_non_true = []
+    comp_data_miss_non_perd = []
+
     for key in linearCKA_data:
         if key in MAVE_data:
             #this means it exists in MAVE data
@@ -180,6 +185,14 @@ def main():
             if(type == "exon"):
                 comp_data_exon_true.append(MAVE_data[key])
                 comp_data_exon_perd.append(linearCKA_data[key])
+                #exon should do for silent
+                if(silent_or_missense(key) == "Silent (synonymous)"):
+                    comp_data_silent_true.append(MAVE_data[key])
+                    comp_data_silent_perd.append(linearCKA_data[key])
+                else:
+                    #missense or nonsense
+                    comp_data_miss_non_true.append(MAVE_data[key])
+                    comp_data_miss_non_perd.append(linearCKA_data[key])
             elif(type == "intron"):
                 comp_data_intron_true.append(MAVE_data[key])
                 comp_data_intron_perd.append(linearCKA_data[key])
@@ -187,12 +200,18 @@ def main():
     roc_score = roc_auc_score(comp_data_true, comp_data_perdict)
     intron_roc_score = roc_auc_score(comp_data_intron_true, comp_data_intron_perd)
     exon_roc_score = roc_auc_score(comp_data_exon_true, comp_data_exon_perd)
+
+    slient_roc_score = roc_auc_score(comp_data_silent_true, comp_data_silent_perd)
+    miss_non_roc_score = roc_auc_score(comp_data_miss_non_true, comp_data_miss_non_perd)
+
     end_time = time.perf_counter()
 
     print(f"NUMBER OF DATA COMPARED {len(comp_data_true)} which should equal {len(comp_data_perdict)}")
     print(f"THE AUROC SCORE IN GENERAL IS {roc_score} WITH TIME {end_time - start_time}")
     print(f"AUROC score for introns only is {intron_roc_score} with {len(comp_data_intron_true)} introns.")
     print(f"AUROC score for exons only is {exon_roc_score} with {len(comp_data_exon_true)} exons.")
+    print(f"AUROC score for slient only is {slient_roc_score} with {len(comp_data_silent_true)} introns.")
+    print(f"AUROC score for missense_nonsense only is {miss_non_roc_score} with {len(comp_data_miss_non_true)} exons.")
 
     fig, ax = plt.subplots(figsize=(6, 6))
     RocCurveDisplay.from_predictions(comp_data_true, comp_data_perdict, name="Class", ax=ax)
