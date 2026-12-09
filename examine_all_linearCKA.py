@@ -14,12 +14,14 @@ import argparse
 import time
 import pandas as pd
 import numpy as np
-from difference_calc import preform_linearCKA
+from difference_calc import preform_linearCKA, preform_cosinediff, preform_unwhitened_dist
 from get_pos import getpostp53
 from pathlib import Path
 from sklearn.metrics import roc_auc_score, RocCurveDisplay
+from scipy.stats import spearmanr
 import matplotlib.pyplot as plt
 from classify import sys_to_inex, silent_or_missense
+import torch.nn.functional as F
 
 def gen_linearCKA(desti):
     #iterate to generate the datasets for all
@@ -61,6 +63,8 @@ def gen_linearCKA(desti):
                 #linearCKA func
                 value = preform_linearCKA(modified, wildtype_file)
 
+                #value = preform_unwhitened_dist(modified, wildtype_file)
+
 
                 progress += 1
                 print(f"CKA Progress: {progress}/{total_files_SNV}")
@@ -79,6 +83,7 @@ def gen_linearCKA(desti):
 
 def gen_mave(locations, original, replace, mave_value, desti, target_layer, linearCKA_data):
     MAVE_data = {}
+    MAVE_data_raw = {}
     start_time = time.perf_counter()
     missing = 0
     missing_list = []
@@ -107,11 +112,12 @@ def gen_mave(locations, original, replace, mave_value, desti, target_layer, line
             is_benign = 1
 
         MAVE_data[filename] = is_benign
+        MAVE_data_raw[filename] = mave_value[i]
 
     end_time = time.perf_counter()
     print(f"TIME TAKEN FOR MAVE DATA DICT GENERATION: {end_time - start_time}")
     print(f"TOTAL MISSING FROM MAVE vs LINEARCKA data: {missing}")
-    return MAVE_data
+    return MAVE_data, MAVE_data_raw
 
 def main():
 
@@ -159,7 +165,7 @@ def main():
 
     linearCKA_data = gen_linearCKA(args.desti)
     #generate data for MAVE:
-    MAVE_data = gen_mave(locations, original, replace, mave_value, args.desti, args.target_layer, linearCKA_data)
+    MAVE_data, MAVE_data_raw = gen_mave(locations, original, replace, mave_value, args.desti, args.target_layer, linearCKA_data)
 
     #generate the lists for cmp, with validation that it's in both (again)
     start_time = time.perf_counter()
@@ -176,25 +182,36 @@ def main():
     comp_data_miss_non_true = []
     comp_data_miss_non_perd = []
 
+    data_raw = []
+    data_intron_raw = []
+    data_exon_raw = []
+    data_silent_raw = []
+    data_miss_non_raw = []
+
     for key in linearCKA_data:
         if key in MAVE_data:
             #this means it exists in MAVE data
             comp_data_true.append(MAVE_data[key])
+            data_raw.append(MAVE_data_raw[key])
             comp_data_perdict.append(linearCKA_data[key])
             type = sys_to_inex(key)
             if(type == "exon"):
                 comp_data_exon_true.append(MAVE_data[key])
+                data_exon_raw.append(MAVE_data_raw[key])
                 comp_data_exon_perd.append(linearCKA_data[key])
                 #exon should do for silent
                 if(silent_or_missense(key) == "Silent (synonymous)"):
                     comp_data_silent_true.append(MAVE_data[key])
+                    data_silent_raw.append(MAVE_data_raw[key])
                     comp_data_silent_perd.append(linearCKA_data[key])
                 else:
                     #missense or nonsense
                     comp_data_miss_non_true.append(MAVE_data[key])
+                    data_miss_non_raw.append(MAVE_data_raw[key])
                     comp_data_miss_non_perd.append(linearCKA_data[key])
             elif(type == "intron"):
                 comp_data_intron_true.append(MAVE_data[key])
+                data_intron_raw.append(MAVE_data_raw[key])
                 comp_data_intron_perd.append(linearCKA_data[key])
 
     roc_score = roc_auc_score(comp_data_true, comp_data_perdict)
@@ -203,6 +220,12 @@ def main():
 
     slient_roc_score = roc_auc_score(comp_data_silent_true, comp_data_silent_perd)
     miss_non_roc_score = roc_auc_score(comp_data_miss_non_true, comp_data_miss_non_perd)
+
+    corr_all, p_value_all = spearmanr(data_raw, comp_data_perdict)
+    corr_intron, p_value_intron = spearmanr(data_intron_raw, comp_data_intron_perd)
+    corr_exon, p_value_exon = spearmanr(data_exon_raw, comp_data_exon_perd)
+    corr_silent, p_value_silent = spearmanr(data_silent_raw, comp_data_silent_perd)
+    corr_miss_non, p_value_miss_non = spearmanr(data_miss_non_raw, comp_data_miss_non_perd)
 
     end_time = time.perf_counter()
 
@@ -213,20 +236,26 @@ def main():
     print(f"AUROC score for slient only is {slient_roc_score} with {len(comp_data_silent_true)} introns.")
     print(f"AUROC score for missense_nonsense only is {miss_non_roc_score} with {len(comp_data_miss_non_true)} exons.")
 
-    fig, ax = plt.subplots(figsize=(6, 6))
-    RocCurveDisplay.from_predictions(comp_data_true, comp_data_perdict, name="Class", ax=ax)
-    plt.title("General AUROC Curve")
-    plt.show()
+    print(f"Spearman Correlation of ALL: {corr_all} with p-value of {p_value_all}")
+    print(f"Spearman Correlation of INTRONS: {corr_intron} with p-value of {p_value_intron}")
+    print(f"Spearman Correlation of EXONS: {corr_exon} with p-value of {p_value_exon}")
+    print(f"Spearman Correlation of SLIENT: {corr_silent} with p-value of {p_value_silent}")
+    print(f"Spearman Correlation of MISSENSE/NONSENSE: {corr_miss_non} with p-value of {p_value_miss_non}")
 
-    fig, ax = plt.subplots(figsize=(6, 6))
-    RocCurveDisplay.from_predictions(comp_data_intron_true, comp_data_intron_perd, name="Class", ax=ax)
-    plt.title("Intron AUROC Curve")
-    plt.show()
+    # fig, ax = plt.subplots(figsize=(6, 6))
+    # RocCurveDisplay.from_predictions(comp_data_true, comp_data_perdict, name="Class", ax=ax)
+    # plt.title("General AUROC Curve")
+    # plt.show()
 
-    fig, ax = plt.subplots(figsize=(6, 6))
-    RocCurveDisplay.from_predictions(comp_data_exon_true, comp_data_exon_perd, name="Class", ax=ax)
-    plt.title("Exon AUROC Curve")
-    plt.show()
+    # fig, ax = plt.subplots(figsize=(6, 6))
+    # RocCurveDisplay.from_predictions(comp_data_intron_true, comp_data_intron_perd, name="Class", ax=ax)
+    # plt.title("Intron AUROC Curve")
+    # plt.show()
+
+    # fig, ax = plt.subplots(figsize=(6, 6))
+    # RocCurveDisplay.from_predictions(comp_data_exon_true, comp_data_exon_perd, name="Class", ax=ax)
+    # plt.title("Exon AUROC Curve")
+    # plt.show()
 
 
 

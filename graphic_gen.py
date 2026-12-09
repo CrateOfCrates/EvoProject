@@ -42,7 +42,7 @@ def gen_AUROC_graph(args):
     #generate data for CKA
     linearCKA_data = gen_linearCKA(args.desti)
     #generate data for MAVE:
-    MAVE_data = gen_mave(locations, original, replace, mave_value, args.desti, args.target_layer, linearCKA_data)
+    MAVE_data, _ = gen_mave(locations, original, replace, mave_value, args.desti, args.target_layer, linearCKA_data)
 
     #generate the lists for cmp, with validation that it's in both (again)
     start_time = time.perf_counter()
@@ -81,7 +81,7 @@ def look_through(args):
     #generate data for CKA
     linearCKA_data = gen_linearCKA(args.desti)
     #generate data for MAVE:
-    MAVE_data = gen_mave(locations, original, replace, mave_value, args.desti, args.target_layer, linearCKA_data)
+    MAVE_data, _ = gen_mave(locations, original, replace, mave_value, args.desti, args.target_layer, linearCKA_data)
 
     folder = Path(args.desti)  
     for item in folder.iterdir():
